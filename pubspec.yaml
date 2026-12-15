@@ -1,0 +1,33 @@
+name: kikai_jugeki2
+description: Kikai Jugeki 2 - Korean-themed robot ranged-shooter stealth game for Windows and Android.
+publish_to: 'none'
+version: 1.0.0+2
+
+environment:
+  sdk: ^3.4.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  audioplayers: ^6.1.0
+  shared_preferences: ^2.3.2
+  web_socket_channel: ^3.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.1
+
+# Put your app_icon.png at assets/app_icon.png, then run:
+#   dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  image_path: "assets/app_icon.png"
+  windows:
+    generate: true
+    image_path: "assets/app_icon.png"
+    icon_size: 256
+
+flutter:
+  uses-material-design: true
