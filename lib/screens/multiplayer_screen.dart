@@ -32,13 +32,7 @@ class _MultiplayerScreenState extends State<MultiplayerScreen> {
     super.dispose();
   }
 
-  InputDecoration _dec(String l) => InputDecoration(
-        labelText: l,
-        isDense: true,
-        labelStyle: KJ.t(12, color: KJ.lime),
-        enabledBorder: const OutlineInputBorder(borderSide: BorderSide(color: KJ.gold, width: 2)),
-        focusedBorder: const OutlineInputBorder(borderSide: BorderSide(color: KJ.lime, width: 2)),
-      );
+  InputDecoration _dec(String l) => kjInput(l);
 
   Future<void> _open(Widget lobby) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (BuildContext c) => lobby));
@@ -131,37 +125,40 @@ class _MultiplayerScreenState extends State<MultiplayerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final Rs rs = Rs.of(context);
     final Widget lan = KPanel(
       child: SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          Text('LAN CO-OP', style: KJ.t(20)),
+          const KSectionTitle('LAN CO-OP'),
+          const SizedBox(height: 4),
           Text('Same Wi-Fi or network. Up to 4 players.', style: KJ.t(11, color: KJ.lime, w: FontWeight.w500)),
           const SizedBox(height: 10),
-          KButton('HOST LAN GAME', primary: true, onTap: busy ? null : _hostLan),
+          KButton('HOST LAN GAME', primary: true, icon: Icons.dns, fontSize: 16, onTap: busy ? null : _hostLan),
           const SizedBox(height: 8),
-          KButton(scanning ? 'SCANNING...' : 'SCAN FOR GAMES', onTap: scanning || busy ? null : _scan),
+          KButton(scanning ? 'SCANNING...' : 'SCAN FOR GAMES', icon: Icons.wifi_tethering, fontSize: 16, onTap: scanning || busy ? null : _scan),
           for (final LanFound f in found)
-            Padding(padding: const EdgeInsets.only(top: 6), child: KButton('JOIN  ${f.name}  (${f.ip})', fontSize: 13, onTap: () => _joinLan(f.ip))),
+            Padding(padding: const EdgeInsets.only(top: 6), child: KButton('JOIN  ${f.name}  (${f.ip})', fontSize: 13, dense: true, icon: Icons.login, onTap: () => _joinLan(f.ip))),
           const SizedBox(height: 10),
           TextField(controller: _ip, style: KJ.t(14), decoration: _dec('HOST IP ADDRESS')),
           const SizedBox(height: 8),
-          KButton('JOIN BY IP', onTap: busy ? null : () => _joinLan(_ip.text)),
+          KButton('JOIN BY IP', icon: Icons.login, fontSize: 16, onTap: busy ? null : () => _joinLan(_ip.text)),
         ]),
       ),
     );
     final Widget online = KPanel(
       child: SingleChildScrollView(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          Text('ONLINE CO-OP', style: KJ.t(20)),
+          const KSectionTitle('ONLINE CO-OP'),
+          const SizedBox(height: 4),
           Text('Needs the relay server (server/relay_server.dart).', style: KJ.t(11, color: KJ.lime, w: FontWeight.w500)),
           const SizedBox(height: 10),
           TextField(controller: _server, style: KJ.t(14), decoration: _dec('RELAY SERVER  (ws://host:port)')),
           const SizedBox(height: 8),
-          KButton('HOST ONLINE ROOM', primary: true, onTap: busy ? null : _hostOnline),
+          KButton('HOST ONLINE ROOM', primary: true, icon: Icons.public, fontSize: 16, onTap: busy ? null : _hostOnline),
           const SizedBox(height: 10),
           TextField(controller: _room, style: KJ.t(14), decoration: _dec('ROOM CODE'), textCapitalization: TextCapitalization.characters),
           const SizedBox(height: 8),
-          KButton('JOIN ONLINE ROOM', onTap: busy ? null : _joinOnline),
+          KButton('JOIN ONLINE ROOM', icon: Icons.login, fontSize: 16, onTap: busy ? null : _joinOnline),
         ]),
       ),
     );
@@ -170,15 +167,15 @@ class _MultiplayerScreenState extends State<MultiplayerScreen> {
       child: LayoutBuilder(builder: (BuildContext ctx, BoxConstraints bc) {
         if (bc.maxWidth > 780) {
           return Padding(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.all(rs.pad),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(child: lan),
-              const SizedBox(width: 12),
+              SizedBox(width: rs.gap),
               Expanded(child: online),
             ]),
           );
         }
-        return SingleChildScrollView(padding: const EdgeInsets.all(10), child: Column(children: [lan, const SizedBox(height: 10), online]));
+        return SingleChildScrollView(padding: EdgeInsets.all(rs.pad), child: Column(children: [lan, SizedBox(height: rs.gap), online]));
       }),
     );
   }
@@ -316,10 +313,15 @@ class _LobbyScreenState extends State<LobbyScreen> {
 
   Widget _stepper(String label, String value, VoidCallback dec, VoidCallback inc) {
     return Row(children: [
-      SizedBox(width: 90, child: Text(label, style: KJ.t(13, color: KJ.lime))),
-      KButton('<', fontSize: 14, onTap: dec),
-      Expanded(child: Text(value, textAlign: TextAlign.center, style: KJ.t(14), overflow: TextOverflow.ellipsis)),
-      KButton('>', fontSize: 14, onTap: inc),
+      SizedBox(width: 92, child: Text(label, style: KJ.t(12, color: KJ.lime, ls: 0.8))),
+      KButton('', icon: Icons.chevron_left, dense: true, fontSize: 16, onTap: dec),
+      Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Text(value, textAlign: TextAlign.center, style: KJ.t(14), maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ),
+      KButton('', icon: Icons.chevron_right, dense: true, fontSize: 16, onTap: inc),
     ]);
   }
 
@@ -335,25 +337,32 @@ class _LobbyScreenState extends State<LobbyScreen> {
       return i;
     })();
     final int maxStage = map < maxMap ? md.stages : math.min(md.stages, cl[map] + 1);
+    final Rs rs = Rs.of(context);
     final Widget playersPanel = KPanel(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        Text('PLAYERS (${players.length} / $kMaxPlayers)', style: KJ.t(18)),
-        if (host) Text('Your address: ${NetCtx.host!.info}', style: KJ.t(11, color: KJ.lime, w: FontWeight.w600)),
-        const SizedBox(height: 8),
-        for (final MapEntry<int, Loadout> e in players.entries)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3),
-            child: Text('${e.key == 0 ? '[HOST] ' : ''}${e.value.name}   LV ${e.value.level}', style: KJ.t(15, color: e.key == NetCtx.myPid ? KJ.lime : KJ.gold)),
-          ),
-        if (!host) Text(status, style: KJ.t(12, color: KJ.lime, w: FontWeight.w500)),
-      ]),
+      title: 'PLAYERS (${players.length} / $kMaxPlayers)',
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          if (host) Text('Your address: ${NetCtx.host!.info}', style: KJ.t(11, color: KJ.lime, w: FontWeight.w600)),
+          const SizedBox(height: 8),
+          for (final MapEntry<int, Loadout> e in players.entries)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(children: [
+                Icon(e.key == 0 ? Icons.stars : Icons.smart_toy, size: 18, color: e.key == NetCtx.myPid ? KJ.lime : KJ.gold),
+                const SizedBox(width: 8),
+                Expanded(child: Text('${e.key == 0 ? '[HOST] ' : ''}${e.value.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: KJ.t(15, color: e.key == NetCtx.myPid ? KJ.lime : KJ.gold))),
+                KChip('LV ${e.value.level}', color: e.key == NetCtx.myPid ? KJ.lime : KJ.gold, size: 11),
+              ]),
+            ),
+          if (!host) Padding(padding: const EdgeInsets.only(top: 8), child: Text(status, style: KJ.t(12, color: KJ.lime, w: FontWeight.w500))),
+        ]),
+      ),
     );
     final Widget setup = host
         ? KPanel(
+            title: 'MISSION',
             child: SingleChildScrollView(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                Text('MISSION', style: KJ.t(18)),
-                const SizedBox(height: 8),
                 Row(children: [
                   Expanded(child: KButton('CAMPAIGN', primary: mode == 0, onTap: () => setState(() => mode = 0))),
                   const SizedBox(width: 8),
@@ -386,12 +395,14 @@ class _LobbyScreenState extends State<LobbyScreen> {
                   if (diff < 3) setState(() => diff++);
                 }),
                 const SizedBox(height: 14),
-                KButton('START MISSION', primary: true, onTap: _hostStart),
+                KButton('START MISSION', primary: true, icon: Icons.rocket_launch, fontSize: 18, onTap: _hostStart),
               ]),
             ),
           )
         : KPanel(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.hourglass_top, color: KJ.gold, size: 28),
+              const SizedBox(height: 6),
               Text('WAITING FOR HOST', style: KJ.t(20)),
               const SizedBox(height: 8),
               Text('The host picks the mission and difficulty.\nYour own gear and level are used in the match.', textAlign: TextAlign.center, style: KJ.t(12, color: KJ.lime, w: FontWeight.w500)),
@@ -402,15 +413,15 @@ class _LobbyScreenState extends State<LobbyScreen> {
       child: LayoutBuilder(builder: (BuildContext ctx, BoxConstraints bc) {
         if (bc.maxWidth > 760) {
           return Padding(
-            padding: const EdgeInsets.all(12),
+            padding: EdgeInsets.all(rs.pad),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(child: playersPanel),
-              const SizedBox(width: 12),
+              SizedBox(width: rs.gap),
               Expanded(child: setup),
             ]),
           );
         }
-        return SingleChildScrollView(padding: const EdgeInsets.all(10), child: Column(children: [playersPanel, const SizedBox(height: 10), setup]));
+        return SingleChildScrollView(padding: EdgeInsets.all(rs.pad), child: Column(children: [playersPanel, SizedBox(height: rs.gap), setup]));
       }),
     );
   }

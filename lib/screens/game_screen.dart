@@ -357,7 +357,6 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                   ),
                 ),
               ),
-              if (touch && !paused && result == null) ..._touchControls(),
               if (paused && result == null) _pauseOverlay(),
               if (result != null) _resultOverlay(),
               if (disconnected) _disconnectedOverlay(),
@@ -368,25 +367,20 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     );
   }
 
-  Widget _bar(double f, Color c, double w, double h) {
-    return Container(
-      width: w,
-      height: h,
-      decoration: BoxDecoration(color: KJ.black, border: Border.all(color: KJ.gold, width: 1.5)),
-      alignment: Alignment.centerLeft,
-      child: FractionallySizedBox(widthFactor: f.clamp(0.0, 1.0), child: Container(color: c)),
-    );
-  }
-
+  // ------------------------------------------------------------ HUD
   Widget _chip(String key, String label, double cd, {String? extra}) {
     final bool ready = cd <= 0;
     return Container(
-      margin: const EdgeInsets.only(right: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      margin: const EdgeInsets.only(right: 6, top: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: KJ.black.withOpacity(0.75),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [KJ.mix(KJ.black, KJ.maroon, ready ? 0.7 : 0.25), KJ.black.withOpacity(0.85)],
+        ),
         border: Border.all(color: ready ? KJ.lime : KJ.dark(KJ.lime, 0.6), width: 1.5),
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
         '[$key] $label ${extra ?? (ready ? 'READY' : '${cd.ceil()}s')}',
@@ -395,104 +389,156 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
     );
   }
 
+  BoxDecoration _plaque({double radius = 10, double glow = 0.12}) => BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [KJ.mix(KJ.black, KJ.maroon, 0.5).withOpacity(0.92), KJ.black.withOpacity(0.88)],
+        ),
+        border: Border.all(color: KJ.gold, width: 1.8),
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: [BoxShadow(color: KJ.gold.withOpacity(glow), blurRadius: 10)],
+      );
+
+  /// One layout tree for all HUD pieces so that nothing overlaps:
+  /// top row (player | objective + messages | minimap + menu + team),
+  /// bottom row (touch controls or skill chips).
   Widget _hud() {
     final PlayerE? p = sim.local;
     if (p == null) return const SizedBox();
+    final Rs rs = Rs.of(context);
+    final double u = rs.u;
+    final double w = rs.size.width;
+    final bool tc = touch && !paused && result == null;
+    final double leftW = (w * 0.27).clamp(176.0, 260.0).toDouble();
+    final double sd = (116 * u).clamp(96.0, 150.0).toDouble();
+    final double bs = (50 * u).clamp(42.0, 60.0).toDouble();
+    final double hpF = (p.hp / p.maxHp).clamp(0.0, 1.0).toDouble();
     final String reloadTxt = p.reloadT > 0 ? ' RELOADING' : '';
-    return Stack(children: [
-      Positioned(
-        left: 12,
-        top: 10,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${p.name}  LV ${p.lo.level}', style: KJ.t(13, color: KJ.lime)),
-          const SizedBox(height: 3),
-          _bar(p.hp / p.maxHp, p.hp / p.maxHp < 0.3 ? KJ.maroon : KJ.lime, 200, 14),
-          Text('HP ${p.hp.round()} / ${p.maxHp.round()}', style: KJ.t(11, ls: 0.3)),
-          const SizedBox(height: 4),
-          Text(p.wpn.name, style: KJ.t(12, color: KJ.gold)),
-          Text('AMMO ${p.mag} / ${p.reserve}$reloadTxt', style: KJ.t(15, color: p.mag == 0 ? KJ.maroon : KJ.gold)),
-          const SizedBox(height: 4),
-          Row(children: [
-            _chip('Q', p.ability.name.split(' ').last, p.abilityCd),
-            _chip('F', p.gadget.name.split(' ').last, p.gadgetCd),
-          ]),
-          const SizedBox(height: 4),
-          Row(children: [
-            _chip('G', p.thrown.name.split(' ').last, p.throwT, extra: 'x${p.throwCount}'),
-            _chip('E', p.melee.name.split(' ').last, p.meleeT),
-          ]),
+
+    // minimap keeps the level's aspect ratio inside a bounded box
+    final double maxW = (w * 0.16).clamp(110.0, 170.0).toDouble();
+    final double maxH = (rs.size.height * 0.26).clamp(80.0, 150.0).toDouble();
+    final double ar = sim.lv.w / sim.lv.h;
+    double mw = maxW;
+    double mh = mw / ar;
+    if (mh > maxH) {
+      mh = maxH;
+      mw = mh * ar;
+    }
+    final double rightW = math.max(mw + 6, 120.0);
+
+    final Widget card = Container(
+      width: leftW,
+      padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
+      decoration: _plaque(),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Expanded(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: KJ.t(13, color: KJ.lime))),
+          Text('LV ${p.lo.level}', style: KJ.t(12, ls: 0.4)),
         ]),
+        const SizedBox(height: 4),
+        KjBar(hpF, color: hpF < 0.3 ? KJ.maroon : KJ.lime, height: 12),
+        const SizedBox(height: 2),
+        Text('HP ${p.hp.round()} / ${p.maxHp.round()}', style: KJ.t(11, ls: 0.3)),
+        const SizedBox(height: 4),
+        Text(p.wpn.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: KJ.t(12, color: KJ.gold)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text('AMMO ${p.mag} / ${p.reserve}$reloadTxt', style: KJ.t(15, color: p.mag == 0 ? KJ.lime : KJ.gold)),
+        ),
+      ]),
+    );
+
+    final Widget center = Column(mainAxisSize: MainAxisSize.min, children: [
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+          decoration: _plaque(radius: 20),
+          child: Text(sim.objectiveText, maxLines: 1, style: KJ.t(14)),
+        ),
       ),
-      Positioned(
-        top: 8,
-        left: 0,
-        right: 0,
-        child: Column(children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-            decoration: BoxDecoration(color: KJ.black.withOpacity(0.7), border: Border.all(color: KJ.gold, width: 1.5)),
-            child: Text(sim.objectiveText, style: KJ.t(14)),
-          ),
-          if (sim.cfg.mode == 1)
-            Text('SCORE ${sim.score}   KILLS ${sim.kills}${sim.waveT > 0 ? '   NEXT WAVE ${sim.waveT.ceil()}s' : '   ROBOTS ${sim.enemiesAlive}'}', style: KJ.t(12, color: KJ.lime))
-          else
-            Text('TIME ${sim.time.floor()}s   ALERTS ${sim.alerts}   KILLS ${sim.kills}', style: KJ.t(12, color: KJ.lime)),
-          const SizedBox(height: 6),
-          for (final FloatMsg m in sim.msgs.reversed.take(3))
-            Text(m.text, style: KJ.t(m.text.startsWith('FATALITY') ? 22 : 15, color: m.color.withOpacity(math.min(1.0, m.life))))
-        ]),
+      const SizedBox(height: 3),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: sim.cfg.mode == 1
+            ? Text('SCORE ${sim.score}   KILLS ${sim.kills}${sim.waveT > 0 ? '   NEXT WAVE ${sim.waveT.ceil()}s' : '   ROBOTS ${sim.enemiesAlive}'}', style: KJ.t(12, color: KJ.lime))
+            : Text('TIME ${sim.time.floor()}s   ALERTS ${sim.alerts}   KILLS ${sim.kills}', style: KJ.t(12, color: KJ.lime)),
       ),
-      Positioned(
-        right: 10,
-        top: 10,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          SizedBox(
-            width: 150,
-            height: 150 * sim.lv.h / sim.lv.w,
-            child: CustomPaint(painter: MiniMapPainter(sim, localId, frame)),
-          ),
-          const SizedBox(height: 6),
-          if (touch || true)
-            GestureDetector(
-              onTap: () {
-                if (!ended) setState(() => paused = true);
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: KJ.black.withOpacity(0.7), border: Border.all(color: KJ.gold, width: 1.5)),
-                child: Text(sim.players.length > 1 ? 'MENU' : 'PAUSE', style: KJ.t(12)),
-              ),
-            ),
-        ]),
-      ),
-      if (sim.players.length > 1)
-        Positioned(
-          right: 10,
-          bottom: 10,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            for (final PlayerE o in sim.players)
-              Text('${o.name}  ${o.down ? 'DOWN' : '${o.hp.round()} HP'}  K${o.kills}',
-                  style: KJ.t(12, color: o.down ? KJ.maroon : (o.id == localId ? KJ.lime : KJ.gold))),
-          ]),
+      const SizedBox(height: 5),
+      for (final FloatMsg m in sim.msgs.reversed.take(3))
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(m.text, maxLines: 1, style: KJ.t(m.text.startsWith('FATALITY') ? 22 : 15, color: m.color.withOpacity(math.min(1.0, m.life)))),
         ),
     ]);
-  }
 
-  // ------------------------------------------------------------ touch controls
-  List<Widget> _touchControls() {
-    return [
-      Positioned(
-        left: 24,
-        bottom: 24,
-        child: _Stick(
-          color: KJ.lime,
-          onChange: (Offset v, bool active) => moveStick = active ? v : Offset.zero,
+    final Widget right = SizedBox(
+      width: rightW,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: _plaque(radius: 8),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(5),
+            child: SizedBox(width: mw, height: mh, child: CustomPaint(painter: MiniMapPainter(sim, localId, frame))),
+          ),
         ),
-      ),
-      Positioned(
-        right: 24,
-        bottom: 24,
-        child: _Stick(
+        const SizedBox(height: 6),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            if (!ended) setState(() => paused = true);
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            decoration: _plaque(radius: 16),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.pause, color: KJ.gold, size: 16),
+              const SizedBox(width: 4),
+              Text(sim.players.length > 1 ? 'MENU' : 'PAUSE', style: KJ.t(12)),
+            ]),
+          ),
+        ),
+        if (sim.players.length > 1) ...[
+          const SizedBox(height: 6),
+          for (final PlayerE o in sim.players)
+            SizedBox(
+              width: rightW,
+              child: Text('${o.name}  ${o.down ? 'DOWN' : '${o.hp.round()} HP'}  K${o.kills}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: KJ.t(11, color: o.down ? KJ.gold.withOpacity(0.6) : (o.id == localId ? KJ.lime : KJ.gold))),
+            ),
+        ],
+      ]),
+    );
+
+    final Widget bottom;
+    if (tc) {
+      bottom = Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        _Stick(size: sd, color: KJ.lime, onChange: (Offset v, bool active) => moveStick = active ? v : Offset.zero),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: bs * 2 + 6,
+          child: Wrap(spacing: 6, runSpacing: 6, children: [
+            _tbtn('RELOAD', () => pulses.reload = true, bs),
+            _tbtn(crouchToggle ? 'CROUCH*' : 'CROUCH', () => setState(() => crouchToggle = !crouchToggle), bs, on: crouchToggle),
+          ]),
+        ),
+        const Expanded(child: SizedBox()),
+        SizedBox(
+          width: bs * 2 + 6,
+          child: Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.end, children: [
+            _tbtn('THROW', () => pulses.throwIt = true, bs, cd: p.throwT, sub: 'x${p.throwCount}'),
+            _tbtn('GADGET', () => pulses.gadget = true, bs, cd: p.gadgetCd),
+            _tbtn('SKILL', () => pulses.ability = true, bs, cd: p.abilityCd),
+            _tbtn('MELEE', () => pulses.melee = true, bs, cd: p.meleeT),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        _Stick(
+          size: sd,
           color: KJ.gold,
           onChange: (Offset v, bool active) {
             aimActive = active;
@@ -500,52 +546,95 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
             if (active && v.distance > 0.1) aimAngle = math.atan2(v.dy, v.dx);
           },
         ),
+      ]);
+    } else {
+      bottom = Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        Expanded(
+          child: Wrap(children: [
+            _chip('Q', p.ability.name.split(' ').last, p.abilityCd),
+            _chip('F', p.gadget.name.split(' ').last, p.gadgetCd),
+            _chip('G', p.thrown.name.split(' ').last, p.throwT, extra: 'x${p.throwCount}'),
+            _chip('E', p.melee.name.split(' ').last, p.meleeT),
+          ]),
+        ),
+      ]);
+    }
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            card,
+            const SizedBox(width: 8),
+            Expanded(child: center),
+            const SizedBox(width: 8),
+            right,
+          ]),
+          const Expanded(child: SizedBox()),
+          bottom,
+        ]),
       ),
-      Positioned(right: 170, bottom: 30, child: _tbtn('MELEE', () => pulses.melee = true)),
-      Positioned(right: 170, bottom: 90, child: _tbtn('SKILL', () => pulses.ability = true)),
-      Positioned(right: 230, bottom: 60, child: _tbtn('GADGET', () => pulses.gadget = true)),
-      Positioned(right: 230, bottom: 120, child: _tbtn('THROW', () => pulses.throwIt = true)),
-      Positioned(left: 180, bottom: 30, child: _tbtn('RELOAD', () => pulses.reload = true)),
-      Positioned(left: 180, bottom: 90, child: _tbtn(crouchToggle ? 'CROUCH*' : 'CROUCH', () => setState(() => crouchToggle = !crouchToggle))),
-    ];
+    );
   }
 
-  Widget _tbtn(String label, VoidCallback f) {
+  Widget _tbtn(String label, VoidCallback f, double s, {double cd = 0, String? sub, bool on = false}) {
+    final bool cool = cd > 0;
+    final Color edge = on ? KJ.lime : (cool ? KJ.dark(KJ.gold, 0.55) : KJ.gold);
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTapDown: (_) => f(),
       child: Container(
-        width: 56,
-        height: 50,
+        width: s,
+        height: s,
+        padding: const EdgeInsets.all(3),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: KJ.black.withOpacity(0.7),
-          border: Border.all(color: KJ.gold, width: 2),
-          borderRadius: BorderRadius.circular(8),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [KJ.mix(KJ.black, KJ.maroon, on ? 0.9 : (cool ? 0.25 : 0.6)), KJ.black.withOpacity(0.88)],
+          ),
+          border: Border.all(color: edge, width: 2),
+          borderRadius: BorderRadius.circular(s * 0.28),
+          boxShadow: [BoxShadow(color: edge.withOpacity(0.3), blurRadius: 8)],
         ),
-        child: Text(label, style: KJ.t(10, ls: 0.2)),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(label, style: KJ.t(10, color: cool ? KJ.dark(KJ.gold, 0.35) : KJ.gold, ls: 0.2)),
+            if (cool) Text('${cd.ceil()}s', style: KJ.t(11, color: KJ.lime)) else if (sub != null) Text(sub, style: KJ.t(10, color: KJ.lime)),
+          ]),
+        ),
       ),
     );
   }
 
   // ------------------------------------------------------------ overlays
   Widget _pauseOverlay() {
+    final Rs rs = Rs.of(context);
     return Positioned.fill(
       child: Container(
-        color: KJ.black.withOpacity(0.7),
+        color: KJ.black.withOpacity(0.72),
         alignment: Alignment.center,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: KPanel(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(sim.players.length > 1 ? 'MENU' : 'PAUSED', style: KJ.t(26)),
-              const SizedBox(height: 4),
-              Text('WASD move  |  Mouse aim/fire  |  RMB or E melee/takedown\nShift or C crouch  |  Q skill  |  F gadget  |  G throw  |  R reload',
-                  textAlign: TextAlign.center, style: KJ.t(11, color: KJ.lime, ls: 0.3)),
-              const SizedBox(height: 14),
-              KButton('RESUME', primary: true, width: 280, onTap: () => setState(() => paused = false)),
-              const SizedBox(height: 8),
-              KButton('QUIT TO MENU', width: 280, color: KJ.maroon, onTap: _exit),
-            ]),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(10),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: math.min(400.0, rs.size.width - 24)),
+            child: KPanel(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Center(child: Text(sim.players.length > 1 ? 'MENU' : 'PAUSED', style: KJ.t(rs.compact ? 22 : 28, ls: 3))),
+                if (!touch) ...[
+                  const SizedBox(height: 4),
+                  Text('WASD move  |  Mouse aim/fire  |  RMB or E melee/takedown\nShift or C crouch  |  Q skill  |  F gadget  |  G throw  |  R reload',
+                      textAlign: TextAlign.center, style: KJ.t(11, color: KJ.lime, ls: 0.3)),
+                ],
+                SizedBox(height: rs.compact ? 10 : 16),
+                KButton('RESUME', primary: true, icon: Icons.play_arrow, width: double.infinity, onTap: () => setState(() => paused = false)),
+                const SizedBox(height: 8),
+                KButton('QUIT TO MENU', icon: Icons.exit_to_app, width: double.infinity, color: KJ.maroon, onTap: _exit),
+              ]),
+            ),
           ),
         ),
       ),
@@ -559,9 +648,11 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
         alignment: Alignment.center,
         child: KPanel(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('CONNECTION LOST', style: KJ.t(24, color: KJ.maroon)),
+            const Icon(Icons.link_off, color: KJ.gold, size: 34),
+            const SizedBox(height: 6),
+            Text('CONNECTION LOST', style: KJ.t(24, color: KJ.gold)),
             const SizedBox(height: 12),
-            KButton('LEAVE', onTap: _exit),
+            KButton('LEAVE', icon: Icons.exit_to_app, onTap: _exit),
           ]),
         ),
       ),
@@ -569,38 +660,47 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
   }
 
   Widget _resultOverlay() {
+    final Rs rs = Rs.of(context);
     final Map<String, dynamic> r = result!;
     final bool win = r['win'] as bool;
     final bool single = role == 0;
     final bool campaign = widget.cfg.mode == 0;
+    final Color tcol = (win || !campaign) ? KJ.gold : KJ.lime;
     return Positioned.fill(
       child: Container(
-        color: KJ.black.withOpacity(0.82),
+        color: KJ.black.withOpacity(0.84),
         alignment: Alignment.center,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: KPanel(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(campaign ? (win ? 'MISSION COMPLETE' : 'MISSION FAILED') : 'RUN OVER',
-                  style: KJ.t(28, color: win || !campaign ? KJ.gold : KJ.maroon)),
-              if (campaign && win)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    for (int i = 0; i < 3; i++) Icon(Icons.star, size: 34, color: i < (r['stars'] as int) ? KJ.gold : KJ.dark(KJ.gold, 0.75)),
-                  ]),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(10),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: math.min(460.0, rs.size.width - 24)),
+            child: KPanel(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(campaign ? (win ? 'MISSION COMPLETE' : 'MISSION FAILED') : 'RUN OVER', style: KJ.t(rs.compact ? 24 : 30, color: tcol, ls: 3)),
+                  ),
                 ),
-              if (!campaign) Text('REACHED WAVE ${math.max(1, sim.wave)}   -   SCORE ${sim.score}', style: KJ.t(15, color: KJ.lime)),
-              const SizedBox(height: 8),
-              Text('Kills ${r['kills']}   |   Alerts ${sim.alerts}   |   Time ${sim.time.floor()}s', style: KJ.t(13, color: KJ.lime)),
-              const SizedBox(height: 6),
-              Text('+${r['credits']} credits    +${r['xp']} XP${(r['levels'] as int) > 0 ? '    LEVEL UP x${r['levels']}!' : ''}', style: KJ.t(16)),
-              const SizedBox(height: 16),
-              if (single && campaign && win) KButton('NEXT STAGE', primary: true, width: 300, onTap: _next),
-              if (single && !(campaign && win)) ...[const SizedBox(height: 0), KButton('RETRY', primary: true, width: 300, onTap: _retry)],
-              const SizedBox(height: 8),
-              KButton('EXIT', width: 300, onTap: _exit),
-            ]),
+                if (campaign && win)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      for (int i = 0; i < 3; i++) Icon(Icons.star, size: rs.compact ? 28 : 36, color: i < (r['stars'] as int) ? KJ.gold : KJ.dark(KJ.gold, 0.75)),
+                    ]),
+                  ),
+                if (!campaign) Center(child: Text('REACHED WAVE ${math.max(1, sim.wave)}   -   SCORE ${sim.score}', style: KJ.t(15, color: KJ.lime))),
+                const SizedBox(height: 8),
+                Center(child: Text('Kills ${r['kills']}   |   Alerts ${sim.alerts}   |   Time ${sim.time.floor()}s', style: KJ.t(13, color: KJ.lime))),
+                const SizedBox(height: 6),
+                Center(child: Text('+${r['credits']} credits    +${r['xp']} XP${(r['levels'] as int) > 0 ? '    LEVEL UP x${r['levels']}!' : ''}', textAlign: TextAlign.center, style: KJ.t(16))),
+                SizedBox(height: rs.compact ? 10 : 16),
+                if (single && campaign && win) KButton('NEXT STAGE', primary: true, icon: Icons.skip_next, width: double.infinity, onTap: _next),
+                if (single && !(campaign && win)) KButton('RETRY', primary: true, icon: Icons.replay, width: double.infinity, onTap: _retry),
+                const SizedBox(height: 8),
+                KButton('EXIT', icon: Icons.exit_to_app, width: double.infinity, onTap: _exit),
+              ]),
+            ),
           ),
         ),
       ),
@@ -610,8 +710,9 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
 
 class _Stick extends StatefulWidget {
   final Color color;
+  final double size;
   final void Function(Offset v, bool active) onChange;
-  const _Stick({required this.color, required this.onChange});
+  const _Stick({required this.color, required this.size, required this.onChange});
   @override
   State<_Stick> createState() => _StickState();
 }
@@ -619,13 +720,21 @@ class _Stick extends StatefulWidget {
 class _StickState extends State<_Stick> {
   Offset knob = Offset.zero;
   bool active = false;
-  static const double r = 62;
+
+  double get half => widget.size / 2;
+  double get travel => half * 0.76;
 
   void _upd(Offset local) {
-    Offset d = local - const Offset(r + 20, r + 20);
-    if (d.distance > r) d = d / d.distance * r;
+    Offset d = local - Offset(half, half);
+    if (d.distance > travel) d = d / d.distance * travel;
     setState(() => knob = d);
-    widget.onChange(d / r, true);
+    widget.onChange(d / travel, true);
+  }
+
+  void _release() {
+    active = false;
+    setState(() => knob = Offset.zero);
+    widget.onChange(Offset.zero, false);
   }
 
   @override
@@ -638,20 +747,12 @@ class _StickState extends State<_Stick> {
       onPointerMove: (PointerMoveEvent e) {
         if (active) _upd(e.localPosition);
       },
-      onPointerUp: (PointerUpEvent e) {
-        active = false;
-        setState(() => knob = Offset.zero);
-        widget.onChange(Offset.zero, false);
-      },
-      onPointerCancel: (PointerCancelEvent e) {
-        active = false;
-        setState(() => knob = Offset.zero);
-        widget.onChange(Offset.zero, false);
-      },
+      onPointerUp: (PointerUpEvent e) => _release(),
+      onPointerCancel: (PointerCancelEvent e) => _release(),
       child: SizedBox(
-        width: (r + 20) * 2,
-        height: (r + 20) * 2,
-        child: CustomPaint(painter: _StickPainter(knob, widget.color)),
+        width: widget.size,
+        height: widget.size,
+        child: CustomPaint(painter: _StickPainter(knob, widget.color, widget.size)),
       ),
     );
   }
@@ -660,21 +761,49 @@ class _StickState extends State<_Stick> {
 class _StickPainter extends CustomPainter {
   final Offset knob;
   final Color color;
-  _StickPainter(this.knob, this.color);
+  final double d;
+  _StickPainter(this.knob, this.color, this.d);
   @override
   void paint(Canvas c, Size s) {
     final Offset ctr = Offset(s.width / 2, s.height / 2);
-    c.drawCircle(ctr, 62, Paint()..color = KJ.black.withOpacity(0.55));
+    final double ring = d / 2 * 0.76;
+    c.drawCircle(ctr, ring, Paint()..color = KJ.black.withOpacity(0.55));
     c.drawCircle(
         ctr,
-        62,
+        ring,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3
-          ..color = color.withOpacity(0.8));
-    c.drawCircle(ctr + knob, 26, Paint()..color = color.withOpacity(0.7));
+          ..color = color.withOpacity(0.85));
+    c.drawCircle(
+        ctr,
+        ring + 6,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2
+          ..color = KJ.gold.withOpacity(0.5));
+    // eight gold studs around the ring
+    final Paint stud = Paint()..color = KJ.gold.withOpacity(0.8);
+    for (int i = 0; i < 8; i++) {
+      final double a = i * math.pi / 4;
+      c.drawCircle(ctr + Offset(math.cos(a), math.sin(a)) * (ring + 6), 2, stud);
+    }
+    final Offset kc = ctr + knob;
+    c.drawCircle(
+      kc,
+      ring * 0.42,
+      Paint()
+        ..shader = RadialGradient(colors: [KJ.mix(color, KJ.gold, 0.35), KJ.dark(color, 0.35)]).createShader(Rect.fromCircle(center: kc, radius: ring * 0.42)),
+    );
+    c.drawCircle(
+        kc,
+        ring * 0.42,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = KJ.gold);
   }
 
   @override
-  bool shouldRepaint(covariant _StickPainter old) => old.knob != knob;
+  bool shouldRepaint(covariant _StickPainter old) => old.knob != knob || old.color != color || old.d != d;
 }

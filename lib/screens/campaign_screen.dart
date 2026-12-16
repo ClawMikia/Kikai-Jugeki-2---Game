@@ -40,7 +40,8 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> with SingleTicker
 
   void _tap(Offset p, Size s) {
     int best = -1;
-    double bd = 26;
+    final double hit = math.max(26.0, math.min(s.width, s.height) / 55 * 2.6);
+    double bd = hit;
     for (final MapDef m in Maps.all) {
       final double d = (Offset(m.nx * s.width, m.ny * s.height) - p).distance;
       if (d < bd) {
@@ -69,20 +70,37 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> with SingleTicker
     final MapDef m = Maps.all[selected];
     final int cl = Save.I.cleared[selected];
     final bool un = _unlocked(selected);
+    int stars = 0;
+    for (int st = 1; st <= m.stages; st++) {
+      stars += Save.I.starsOf(selected, st);
+    }
     return KPanel(
       child: SingleChildScrollView(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text('CHAPTER ${selected + 1} / ${Maps.all.length}', style: KJ.t(13, color: KJ.lime)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            KChip('CHAPTER ${selected + 1} / ${Maps.all.length}', color: KJ.lime, size: 11),
+            const Spacer(),
+            if (!un) const Icon(Icons.lock, color: KJ.gold, size: 18),
+          ]),
+          const SizedBox(height: 8),
           Text(m.name.toUpperCase(), style: KJ.t(22)),
-          Text(m.region.toUpperCase(), style: KJ.t(13, color: KJ.lime)),
+          Text(m.region.toUpperCase(), style: KJ.t(13, color: KJ.lime, ls: 2)),
           const SizedBox(height: 8),
           Text(m.blurb, style: KJ.t(13, w: FontWeight.w500, ls: 0.3)),
-          const SizedBox(height: 10),
-          Text('${m.stages} STAGES   -   $cl CLEARED', style: KJ.t(14)),
-          const SizedBox(height: 6),
-          LinearProgressIndicator(value: cl / m.stages, color: KJ.gold, backgroundColor: KJ.maroon, minHeight: 8),
           const SizedBox(height: 12),
-          KButton(un ? (cl >= m.stages ? 'REPLAY STAGES' : 'ENTER MAP') : 'LOCKED', primary: true, width: double.infinity, onTap: un ? _enter : null),
+          Row(children: [
+            Expanded(child: Text('${m.stages} STAGES   -   $cl CLEARED', style: KJ.t(13))),
+          ]),
+          const SizedBox(height: 6),
+          KjBar(cl / m.stages, color: KJ.gold, height: 10),
+          const SizedBox(height: 8),
+          Row(children: [
+            const Icon(Icons.star, color: KJ.gold, size: 16),
+            const SizedBox(width: 6),
+            Text('$stars / ${m.stages * 3} STARS', style: KJ.t(12, color: KJ.gold)),
+          ]),
+          const SizedBox(height: 14),
+          KButton(un ? (cl >= m.stages ? 'REPLAY STAGES' : 'ENTER MAP') : 'LOCKED', icon: un ? Icons.login : Icons.lock, primary: true, width: double.infinity, fontSize: 16, onTap: un ? _enter : null),
         ]),
       ),
     );
@@ -90,24 +108,31 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> with SingleTicker
 
   @override
   Widget build(BuildContext context) {
+    final Rs rs = Rs.of(context);
     return KScaffold(
       title: 'CAMPAIGN  -  SEOUL PROTOCOL',
       child: LayoutBuilder(builder: (BuildContext ctx, BoxConstraints bc) {
-        final bool wide = bc.maxWidth > 760;
+        final bool wide = bc.maxWidth > 640;
         final Widget map = Padding(
-          padding: const EdgeInsets.all(10),
+          padding: EdgeInsets.all(rs.pad),
           child: Center(
             child: AspectRatio(
               aspectRatio: 0.78,
               child: LayoutBuilder(builder: (BuildContext c2, BoxConstraints b2) {
                 final Size s = Size(b2.maxWidth, b2.maxHeight);
-                return GestureDetector(
-                  onTapDown: (TapDownDetails d) => _tap(d.localPosition, s),
-                  child: AnimatedBuilder(
-                    animation: _c,
-                    builder: (BuildContext c3, Widget? w) => CustomPaint(
-                      size: s,
-                      painter: _WorldMapPainter(selected, Save.I.cleared, _c.value),
+                return ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    decoration: BoxDecoration(border: Border.all(color: KJ.gold, width: 2), borderRadius: BorderRadius.circular(8)),
+                    child: GestureDetector(
+                      onTapDown: (TapDownDetails d) => _tap(d.localPosition, s),
+                      child: AnimatedBuilder(
+                        animation: _c,
+                        builder: (BuildContext c3, Widget? w) => CustomPaint(
+                          size: s,
+                          painter: _WorldMapPainter(selected, Save.I.cleared, _c.value),
+                        ),
+                      ),
                     ),
                   ),
                 );
@@ -116,9 +141,10 @@ class _CampaignMapScreenState extends State<CampaignMapScreen> with SingleTicker
           ),
         );
         if (wide) {
+          final double iw = (bc.maxWidth * 0.34).clamp(280.0, 380.0).toDouble();
           return Row(children: [
             Expanded(child: map),
-            SizedBox(width: 340, child: Padding(padding: const EdgeInsets.fromLTRB(0, 10, 12, 10), child: _info())),
+            SizedBox(width: iw, child: Padding(padding: EdgeInsets.fromLTRB(0, rs.pad, rs.pad, rs.pad), child: _info())),
           ]);
         }
         return Column(children: [
@@ -139,15 +165,40 @@ class _WorldMapPainter extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
     final Rect r = Offset.zero & s;
-    c.drawRect(r, Paint()..color = KJ.mix(KJ.black, KJ.maroon, 0.12));
+    final double k = math.min(s.width, s.height) / 520;
+    // sea
+    c.drawRect(
+      r,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [KJ.mix(KJ.black, KJ.maroon, 0.10), KJ.mix(KJ.black, KJ.maroon, 0.32)],
+        ).createShader(r),
+    );
     final Paint grid = Paint()
-      ..color = KJ.lime.withOpacity(0.08)
+      ..color = KJ.lime.withOpacity(0.07)
       ..strokeWidth = 1;
     for (double x = 0; x < s.width; x += 30) {
       c.drawLine(Offset(x, 0), Offset(x, s.height), grid);
     }
     for (double y = 0; y < s.height; y += 30) {
       c.drawLine(Offset(0, y), Offset(s.width, y), grid);
+    }
+    // sea waves
+    final Paint wv = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = KJ.gold.withOpacity(0.12);
+    for (int i = 0; i < 18; i++) {
+      final double wx = (math.sin(i * 31.7) * 9999).abs() % 1.0 * s.width;
+      final double wy = (math.sin(i * 7.3) * 7777).abs() % 1.0 * s.height;
+      final double off = math.sin(t * math.pi * 2 + i) * 3;
+      final Path p = Path()
+        ..moveTo(wx, wy + off)
+        ..quadraticBezierTo(wx + 8, wy - 5 + off, wx + 16, wy + off)
+        ..quadraticBezierTo(wx + 24, wy + 5 + off, wx + 32, wy + off);
+      c.drawPath(p, wv);
     }
     // peninsula
     final Path land = Path();
@@ -163,7 +214,37 @@ class _WorldMapPainter extends CustomPainter {
     land.addOval(Rect.fromCenter(center: Offset(0.24 * s.width, 0.945 * s.height), width: 0.18 * s.width, height: 0.05 * s.height));
     land.addOval(Rect.fromCenter(center: Offset(0.94 * s.width, 0.34 * s.height), width: 14, height: 14));
     land.addOval(Rect.fromCenter(center: Offset(0.96 * s.width, 0.46 * s.height), width: 9, height: 9));
-    c.drawPath(land, Paint()..color = KJ.mix(KJ.black, KJ.lime, 0.12));
+    c.drawPath(
+        land,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 6
+          ..color = KJ.gold.withOpacity(0.35)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
+    c.drawPath(
+      land,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [KJ.mix(KJ.black, KJ.lime, 0.20), KJ.mix(KJ.black, KJ.lime, 0.10)],
+        ).createShader(r),
+    );
+    // mountain ticks on land
+    final Paint mt = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = KJ.lime.withOpacity(0.22);
+    for (int i = 0; i < 26; i++) {
+      final Offset p = Offset((0.30 + (math.sin(i * 17.3) * 5000).abs() % 1.0 * 0.45) * s.width, (0.12 + (math.sin(i * 5.1) * 3000).abs() % 1.0 * 0.74) * s.height);
+      if (!land.contains(p)) continue;
+      c.drawPath(
+          Path()
+            ..moveTo(p.dx - 5 * k, p.dy + 3 * k)
+            ..lineTo(p.dx, p.dy - 4 * k)
+            ..lineTo(p.dx + 5 * k, p.dy + 3 * k),
+          mt);
+    }
     c.drawPath(
         land,
         Paint()
@@ -173,7 +254,7 @@ class _WorldMapPainter extends CustomPainter {
     // DMZ
     final Paint dmz = Paint()
       ..color = KJ.maroon
-      ..strokeWidth = 2;
+      ..strokeWidth = 2.4;
     for (double x = 0.28 * s.width; x < 0.62 * s.width; x += 14) {
       c.drawLine(Offset(x, 0.09 * s.height), Offset(x + 7, 0.09 * s.height), dmz);
     }
@@ -181,14 +262,33 @@ class _WorldMapPainter extends CustomPainter {
     for (int i = 0; i < Maps.all.length - 1; i++) {
       final MapDef a = Maps.all[i], b = Maps.all[i + 1];
       final bool done = cleared[i] >= a.stages;
-      c.drawLine(
-          Offset(a.nx * s.width, a.ny * s.height),
-          Offset(b.nx * s.width, b.ny * s.height),
-          Paint()
-            ..strokeWidth = done ? 2.5 : 1.2
-            ..color = done ? KJ.gold.withOpacity(0.9) : KJ.gold.withOpacity(0.2));
+      final Offset pa = Offset(a.nx * s.width, a.ny * s.height);
+      final Offset pb = Offset(b.nx * s.width, b.ny * s.height);
+      if (done) {
+        c.drawLine(
+            pa,
+            pb,
+            Paint()
+              ..strokeWidth = 5
+              ..color = KJ.gold.withOpacity(0.35)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
+        c.drawLine(
+            pa,
+            pb,
+            Paint()
+              ..strokeWidth = 2.6
+              ..color = KJ.gold);
+      } else {
+        // dotted
+        final double len = (pb - pa).distance;
+        final Offset dir = (pb - pa) / (len == 0 ? 1 : len);
+        for (double d = 0; d < len; d += 6) {
+          c.drawCircle(pa + dir * d, 0.9, Paint()..color = KJ.gold.withOpacity(0.28));
+        }
+      }
     }
     // nodes
+    final double nr = (math.min(s.width, s.height) / 55).clamp(6.0, 12.0).toDouble();
     for (final MapDef m in Maps.all) {
       final Offset o = Offset(m.nx * s.width, m.ny * s.height);
       final bool un = m.index == 0 || cleared[m.index - 1] >= Maps.all[m.index - 1].stages;
@@ -196,21 +296,21 @@ class _WorldMapPainter extends CustomPainter {
       final bool sel = m.index == selected;
       final Color col = done ? KJ.gold : (un ? KJ.lime : KJ.dark(KJ.maroon, 0.2));
       if (un && !done) {
-        c.drawCircle(o, 11 + 4 * math.sin(t * 2 * math.pi), Paint()..color = KJ.lime.withOpacity(0.25));
+        c.drawCircle(o, nr + 4 + 4 * math.sin(t * 2 * math.pi), Paint()..color = KJ.lime.withOpacity(0.25));
       }
-      c.drawCircle(o, 7, Paint()..color = KJ.black);
+      c.drawCircle(o, nr, Paint()..color = KJ.black);
       c.drawCircle(
           o,
-          7,
+          nr,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2.5
             ..color = col);
-      c.drawCircle(o, 3, Paint()..color = col);
+      c.drawCircle(o, nr * 0.42, Paint()..color = col);
       if (sel) {
         c.drawCircle(
             o,
-            14,
+            nr + 7,
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = 3
@@ -219,17 +319,46 @@ class _WorldMapPainter extends CustomPainter {
           text: TextSpan(text: '${m.index + 1}. ${m.name}', style: KJ.t(12)),
           textDirection: TextDirection.ltr,
         )..layout();
-        final double x = (o.dx - tp.width / 2).clamp(2.0, s.width - tp.width - 2);
-        c.drawRect(Rect.fromLTWH(x - 4, o.dy - 36, tp.width + 8, tp.height + 4), Paint()..color = KJ.black.withOpacity(0.85));
-        tp.paint(c, Offset(x, o.dy - 34));
+        final double x = (o.dx - tp.width / 2).clamp(4.0, math.max(4.0, s.width - tp.width - 8)).toDouble();
+        final double y = o.dy - nr - 14 - tp.height < 2 ? o.dy + nr + 12 : o.dy - nr - 14 - tp.height;
+        final RRect lb = RRect.fromRectAndRadius(Rect.fromLTWH(x - 6, y - 3, tp.width + 12, tp.height + 6), const Radius.circular(5));
+        c.drawRRect(lb, Paint()..color = KJ.black.withOpacity(0.9));
+        c.drawRRect(
+            lb,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.4
+              ..color = KJ.gold);
+        tp.paint(c, Offset(x, y));
       }
     }
+    // compass
+    final Offset cc = Offset(s.width * 0.88, s.height * 0.88);
+    final double cr = 16 * k.clamp(0.7, 1.3).toDouble();
+    final Paint cp = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4
+      ..color = KJ.gold.withOpacity(0.7);
+    c.drawCircle(cc, cr, cp);
+    c.drawPath(
+        Path()
+          ..moveTo(cc.dx, cc.dy - cr * 1.25)
+          ..lineTo(cc.dx + cr * 0.28, cc.dy)
+          ..lineTo(cc.dx, cc.dy + cr * 0.6)
+          ..lineTo(cc.dx - cr * 0.28, cc.dy)
+          ..close(),
+        Paint()..color = KJ.gold.withOpacity(0.7));
+    final TextPainter nt = TextPainter(text: TextSpan(text: 'N', style: KJ.t(10 * k.clamp(0.8, 1.2).toDouble())), textDirection: TextDirection.ltr)..layout();
+    nt.paint(c, Offset(cc.dx - nt.width / 2, cc.dy - cr * 1.25 - nt.height - 1));
   }
 
   @override
   bool shouldRepaint(covariant _WorldMapPainter old) => true;
 }
 
+// ===================================================================
+// Stage trail
+// ===================================================================
 class StageTrailScreen extends StatefulWidget {
   final int mapIndex;
   const StageTrailScreen({super.key, required this.mapIndex});
@@ -239,14 +368,14 @@ class StageTrailScreen extends StatefulWidget {
 
 class _StageTrailScreenState extends State<StageTrailScreen> {
   late final ScrollController _sc;
-  static const double rowH = 92;
+  double _rowH = 92;
 
   @override
   void initState() {
     super.initState();
     final int cl = Save.I.cleared[widget.mapIndex];
     final MapDef m = Maps.all[widget.mapIndex];
-    final double off = (math.min(cl, m.stages - 1) * rowH) - 140;
+    final double off = (math.min(cl, m.stages - 1) * _rowH) - 140;
     _sc = ScrollController(initialScrollOffset: math.max(0, off));
     Audio.I.music('map');
   }
@@ -282,22 +411,58 @@ class _StageTrailScreenState extends State<StageTrailScreen> {
     if (mounted) setState(() {});
   }
 
+  Widget _side(MapDef m, int cl) {
+    int stars = 0;
+    for (int st = 1; st <= m.stages; st++) {
+      stars += Save.I.starsOf(widget.mapIndex, st);
+    }
+    return KPanel(
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          KChip('CHAPTER ${widget.mapIndex + 1}', color: KJ.lime),
+          const SizedBox(height: 8),
+          Text(m.name.toUpperCase(), style: KJ.t(21)),
+          Text(m.region.toUpperCase(), style: KJ.t(12, color: KJ.lime, ls: 2)),
+          const SizedBox(height: 8),
+          Text(m.blurb, style: KJ.t(12.5, w: FontWeight.w500, ls: 0.3)),
+          const SizedBox(height: 12),
+          KjBar(cl / m.stages, color: KJ.gold, height: 10),
+          const SizedBox(height: 6),
+          Text('$cl / ${m.stages} CLEARED', style: KJ.t(12)),
+          const SizedBox(height: 6),
+          Row(children: [
+            const Icon(Icons.star, color: KJ.gold, size: 15),
+            const SizedBox(width: 6),
+            Text('$stars / ${m.stages * 3} STARS', style: KJ.t(12, color: KJ.gold)),
+          ]),
+          const SizedBox(height: 12),
+          Text('Tap a lit stage to deploy.', style: KJ.t(11, color: KJ.lime, w: FontWeight.w500, ls: 0.3)),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final Rs rs = Rs.of(context);
     final MapDef m = Maps.all[widget.mapIndex];
     final int cl = Save.I.cleared[widget.mapIndex];
+    _rowH = (92 * rs.u).clamp(78.0, 104.0).toDouble();
+    final double ns = _rowH * 0.82;
+    final double cy = 6 + ns / 2;
     return KScaffold(
       title: '${m.name.toUpperCase()}  (${m.region})',
-      actions: [Text('$cl / ${m.stages}', style: KJ.t(18, color: KJ.lime))],
+      actions: [KChip('$cl / ${m.stages}', color: KJ.lime, size: 13)],
       child: LayoutBuilder(builder: (BuildContext ctx, BoxConstraints bc) {
-        final double w = math.min(bc.maxWidth, 560);
-        return Center(
+        final bool side = bc.maxWidth >= 900;
+        final double w = math.min(bc.maxWidth - (side ? 340 : 0), 560.0);
+        final Widget trail = Center(
           child: SizedBox(
             width: w,
             child: ListView.builder(
               controller: _sc,
               itemCount: m.stages + 1,
-              itemExtent: rowH,
+              itemExtent: _rowH,
               itemBuilder: (BuildContext c, int i) {
                 if (i == m.stages) {
                   return Center(child: Text('END OF CHAPTER ${widget.mapIndex + 1}', style: KJ.t(14, color: KJ.lime)));
@@ -309,11 +474,12 @@ class _StageTrailScreenState extends State<StageTrailScreen> {
                 final int stars = Save.I.starsOf(widget.mapIndex, stage);
                 final double fx = 0.5 + 0.30 * math.sin(i * 0.85);
                 final double nx = 0.5 + 0.30 * math.sin((i + 1) * 0.85);
+                final Color edge = done ? KJ.gold : (un ? KJ.lime : KJ.dark(KJ.maroon, 0.2));
                 return Stack(children: [
-                  Positioned.fill(child: CustomPaint(painter: _TrailPainter(fx, nx, done, i == m.stages - 1))),
+                  Positioned.fill(child: CustomPaint(painter: _TrailPainter(fx, nx, done, i == m.stages - 1, cy))),
                   Positioned(
-                    left: fx * w - 38,
-                    top: 8,
+                    left: fx * w - ns / 2,
+                    top: 6,
                     child: GestureDetector(
                       onTap: un
                           ? () {
@@ -322,22 +488,30 @@ class _StageTrailScreenState extends State<StageTrailScreen> {
                             }
                           : () => Audio.I.sfx('denied'),
                       child: Container(
-                        width: 76,
-                        height: 76,
+                        width: ns,
+                        height: ns,
                         decoration: BoxDecoration(
                           shape: boss ? BoxShape.rectangle : BoxShape.circle,
-                          borderRadius: boss ? BorderRadius.circular(10) : null,
-                          color: KJ.black,
-                          border: Border.all(color: done ? KJ.gold : (un ? KJ.lime : KJ.dark(KJ.maroon, 0.2)), width: 3),
-                          boxShadow: un && !done ? [BoxShadow(color: KJ.lime.withOpacity(0.5), blurRadius: 14)] : const [],
+                          borderRadius: boss ? BorderRadius.circular(12) : null,
+                          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [KJ.mix(KJ.black, KJ.maroon, un ? 0.7 : 0.3), KJ.black]),
+                          border: Border.all(color: edge, width: 3),
+                          boxShadow: un && !done ? [BoxShadow(color: KJ.lime.withOpacity(0.5), blurRadius: 14)] : (done ? [BoxShadow(color: KJ.gold.withOpacity(0.25), blurRadius: 10)] : const []),
                         ),
-                        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                          Text('$stage', style: KJ.t(20, color: un ? KJ.gold : KJ.dark(KJ.gold, 0.7))),
-                          Text(objectiveName(stage, boss), style: KJ.t(9, color: un ? KJ.lime : KJ.dark(KJ.lime, 0.7), ls: 0.5)),
-                          Row(mainAxisSize: MainAxisSize.min, children: [
-                            for (int s = 0; s < 3; s++) Icon(Icons.star, size: 11, color: s < stars ? KJ.gold : KJ.dark(KJ.gold, 0.8)),
-                          ]),
-                        ]),
+                        child: un
+                            ? FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(6),
+                                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                                    Text('$stage', style: KJ.t(20)),
+                                    Text(objectiveName(stage, boss), style: KJ.t(9, color: KJ.lime, ls: 0.5)),
+                                    Row(mainAxisSize: MainAxisSize.min, children: [
+                                      for (int s = 0; s < 3; s++) Icon(Icons.star, size: 11, color: s < stars ? KJ.gold : KJ.dark(KJ.gold, 0.8)),
+                                    ]),
+                                  ]),
+                                ),
+                              )
+                            : Icon(Icons.lock, color: KJ.gold.withOpacity(0.7), size: ns * 0.36),
                       ),
                     ),
                   ),
@@ -346,21 +520,37 @@ class _StageTrailScreenState extends State<StageTrailScreen> {
             ),
           ),
         );
+        if (side) {
+          return Row(children: [
+            SizedBox(width: 340, child: Padding(padding: EdgeInsets.all(rs.pad), child: _side(m, cl))),
+            Expanded(child: trail),
+          ]);
+        }
+        return trail;
       }),
     );
   }
 }
 
 class _TrailPainter extends CustomPainter {
-  final double a, b;
+  final double a, b, cy;
   final bool done, last;
-  _TrailPainter(this.a, this.b, this.done, this.last);
+  _TrailPainter(this.a, this.b, this.done, this.last, this.cy);
   @override
   void paint(Canvas c, Size s) {
     if (last) return;
     final Path p = Path()
-      ..moveTo(a * s.width, 46)
-      ..cubicTo(a * s.width, s.height, b * s.width, s.height * 0.9, b * s.width, s.height + 46);
+      ..moveTo(a * s.width, cy)
+      ..cubicTo(a * s.width, s.height, b * s.width, s.height * 0.9, b * s.width, s.height + cy);
+    if (done) {
+      c.drawPath(
+          p,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 9
+            ..color = KJ.gold.withOpacity(0.3)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
+    }
     c.drawPath(
         p,
         Paint()
@@ -370,5 +560,5 @@ class _TrailPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _TrailPainter old) => old.done != done;
+  bool shouldRepaint(covariant _TrailPainter old) => old.done != done || old.cy != cy || old.a != a;
 }
